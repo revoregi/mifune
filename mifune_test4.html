@@ -13,7 +13,7 @@
 // ▼▼▼ 自動キャッシュクリア（バージョン管理式・uriage.htmlと同方式）▼▼▼
 // 版を差し替えたら下のT4_VERSIONを必ず更新すること。古い版が端末に居座る事故の防止
 (function(){
-  var T4_VERSION = '2026-07-23-t4s18-05';
+  var T4_VERSION = '2026-09-10-t4s19-01';
 // S18-02: 税込行合計の共通式。floor(x*(1+rate))は取消（マイナス行）で1円ずれる
 // （floorが負方向に切れる＋浮動小数点誤差）ため、必ずこの関数を使うこと
 function lineTotalInc(i) {
@@ -316,6 +316,11 @@ async function appendOrderToCloud(tableId, newItems) {
     const merged = await runTransaction(db, async (tx) => {
         const snap = await tx.get(ref);
         const serverHist = snap.exists() ? (snap.data().history || []) : [];
+        // S19-01: べき等ガード——同じsendIdが既に履歴にあれば追記しない（再送信の二重化防止）
+        const sid = newItems.length > 0 ? newItems[0].sendId : null;
+        if (sid && serverHist.some(h => h.sendId === sid)) {
+            return serverHist;   // 既に反映済み＝前回の送信は実は成功していた
+        }
         const combined = serverHist.concat(newItems);
         tx.set(ref, { history: combined, updatedAt: Timestamp.now() }, { merge: true });
         return combined;
@@ -336,7 +341,7 @@ if(window.isEditing) return;
 // S7: サーバー確定のsnapshotだけを信じる。接続確立前のキャッシュ由来snapshot（空のことがある）で
 // 「クラウドに無い卓」と誤判定して全卓のlocalStorageを消してしまう事故の防止
 if (snapshot.metadata.fromCache) return;
-const tablesList = ['C-a', 'C-b', 'C-c', '01', '02', '03', '04', '05', '06', '07', 'テイクアウト', '無人', 'イベント'];
+const tablesList = ['C-a', 'C-b', 'C-c', '01', '02', '03', '04', '05', '06', '07', 'テイクアウト', '無人', 'イベント', 'BARカウンターA', 'BARカウンターB', 'BARカウンターC', 'BARテーブル'];
 const cloudIds = snapshot.docs.map(d => d.id);
 tablesList.forEach(tId => {
 if(!cloudIds.includes(tId)) {
@@ -1340,7 +1345,7 @@ const menuData = []; const allCat = { cat: "全メニュー", items: [] }; rawDa
 
 // ▼▼▼ 人気メニュー機能追加 ▼▼▼
 async function buildPopularCategory() {
-    const tablesAll = ['C-a', 'C-b', 'C-c', '01', '02', '03', '04', '05', '06', '07', 'テイクアウト', '無人', 'イベント'];
+    const tablesAll = ['C-a', 'C-b', 'C-c', '01', '02', '03', '04', '05', '06', '07', 'テイクアウト', '無人', 'イベント', 'BARカウンターA', 'BARカウンターB', 'BARカウンターC', 'BARテーブル'];
     const countMap = {};
     // 現在営業中テーブルのlocalStorageから集計
     tablesAll.forEach(tId => {
@@ -1371,7 +1376,7 @@ async function buildPopularCategory() {
     // 新UIでは固定POPULAR_LISTを使用（自動人気集計の描画は廃止）
 }
 // ▲▲▲ 人気メニュー機能追加 ▲▲▲
-const baseTablesL = ['C-a', 'C-b', 'C-c', '01', '02', '03', '04', '05', '06', '07', 'テイクアウト', '無人', 'イベント'];
+const baseTablesL = ['C-a', 'C-b', 'C-c', '01', '02', '03', '04', '05', '06', '07', 'テイクアウト', '無人', 'イベント', 'BARカウンターA', 'BARカウンターB', 'BARカウンターC', 'BARテーブル'];
 function getCustomTableNames() { return JSON.parse(localStorage.getItem('customTables') || '[]'); }
 // S16: カスタム席リストも追記方式（別系統t4s5の移植）。配列丸ごと書き戻しを廃止。
 // arrayUnion/arrayRemoveは「その1件を足す/引く」だけをサーバーに伝えるので、
@@ -1385,7 +1390,7 @@ function removeCustomTableName(name) {
   localStorage.setItem('customTables', JSON.stringify(getCustomTableNames().filter(n => n !== name)));
   window._setDoc(window._doc(db, 'stores/mifune_test3/_system', 'config'), { customTables: window._arrayRemove(name) }, { merge: true }).catch(e => console.warn('customTables同期エラー:', e.message));
 }
-function getTablesL() { return [...baseTablesL, ...getCustomTableNames()]; }
+function getTablesL() { return [...baseTablesL, ...getCustomTableNames().filter(c => !baseTablesL.includes(c))]; }   // S19-01: 固定化した席の二重表示防止
 const tablesL = baseTablesL; // 後方互換
 
 // ===== 飲み放題カウントダウン =====
@@ -1652,7 +1657,7 @@ function showIndex() {
   if (wasEditing) {
     // カート・履歴から戻ったとき最新データを強制取得
     window._getDocs(window._collection(window.db, "stores/mifune_test3/tables")).then(snapshot => {
-      const tablesList = ['C-a', 'C-b', 'C-c', '01', '02', '03', '04', '05', '06', '07', 'テイクアウト', '無人', 'イベント'];
+      const tablesList = ['C-a', 'C-b', 'C-c', '01', '02', '03', '04', '05', '06', '07', 'テイクアウト', '無人', 'イベント', 'BARカウンターA', 'BARカウンターB', 'BARカウンターC', 'BARテーブル'];
       const cloudIds = snapshot.docs.map(d => d.id);
       tablesList.forEach(tId => {
         if (!cloudIds.includes(tId)) {
@@ -2404,12 +2409,18 @@ async function execCancel(doPrint) {
     bp.textContent = '処理中...';
     const t = _cancelTarget;
     try {
-        const cancelLine = { name: t.name, price: t.price, qty: -t.qty, rate: t.rate, cancel: true };
-        if (doPrint && !NO_TICKET_TABLES.includes(currentTable)) {   // S14: 伝票なし運用卓は取消伝票もなし
-            await window.queuePrint({ type: 'kitchen', tableId: currentTable, tag: 'H', itemName: '【取消】' + t.name, itemQty: t.qty });
-        }
+        // S19-01: 取消も記録先行（送信と同じ原則）
+        const cancelLine = { name: t.name, price: t.price, qty: -t.qty, rate: t.rate, cancel: true,
+                             sendId: 'cnl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7) };
         await appendOrderToCloud(currentTable, [cancelLine]);
         window.saveOrderLog(currentTable, [cancelLine]);
+        if (doPrint && !NO_TICKET_TABLES.includes(currentTable)) {   // S14: 伝票なし運用卓は取消伝票もなし
+            try {
+                await window.queuePrint({ type: 'kitchen', tableId: currentTable, tag: 'H', itemName: '【取消】' + t.name, itemQty: t.qty });
+            } catch(pe) {
+                alert('⚠取消の記録は保存されました。取消伝票の印刷に失敗したため、厨房へ口頭で伝えてください。');
+            }
+        }
         await startCountdownIfNeeded(currentTable, [cancelLine]);   // S18-05: 取消も飲み放題タイマーに通知（延長取消−30分・全数取消の掃除）
         closeCancelBar();
         renderHistoryUI();
@@ -2610,9 +2621,22 @@ if (_sendBtn) {
     _sendBtn.textContent = '送信中...';
 }
 try {
-    // 1. printQueueに直接書き込み（CloudPRNT用）。S14: 伝票なし運用卓はスキップ
+    // S19-01: 順序を逆転——「記録が先・伝票が後」。
+    // 旧順序（伝票→記録）は、間の通信断で「厨房は焼くのに記録が無い」半端送信を作った（9/5卓07事件）。
+    // 新順序では失敗時「伝票も出ない・カートも残る」だけ＝安全側。
+    // sendId: 再送信しても履歴が二重にならない保険（appendOrderToCloud側で照合）
+    const sendId = 'snd_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    currentCart.forEach(i => { i.sendId = sendId; });
+    // 1. 履歴に追記（記録が正）
+    await appendOrderToCloud(currentTable, currentCart);
+    const sentItems = currentCart;
+    window.saveOrderLog(currentTable, sentItems);
+    await startCountdownIfNeeded(currentTable, sentItems);
+    localStorage.removeItem('cart_'+currentTable); currentCart = [];
+    // 2. 伝票印刷（記録成功後のみ）。S14: 伝票なし運用卓はスキップ
     if (!NO_TICKET_TABLES.includes(currentTable)) {
-    for (const item of currentCart) {
+    try {
+    for (const item of sentItems) {
         await window.queuePrint({
             type: 'kitchen',
             tableId: currentTable,
@@ -2621,12 +2645,11 @@ try {
             itemQty: item.qty
         });
     }
+    } catch(pe) {
+        // 記録は済んでいるので会計は正常。伝票だけ人力で補う
+        alert('⚠注文の記録は保存されました（会計は正常です）。\n伝票の印刷指示に失敗したため、厨房へ口頭で伝えてください。');
     }
-    // 2. 履歴に追記（サーバーの今の履歴に新しい品だけを足す・上書きしない）
-    await appendOrderToCloud(currentTable, currentCart);
-    window.saveOrderLog(currentTable, currentCart);
-    await startCountdownIfNeeded(currentTable, currentCart);
-    localStorage.removeItem('cart_'+currentTable); currentCart = [];
+    }
     hideAll(); document.getElementById('view-success').style.display = 'flex'; updateFooter();
 } catch(e) {
     console.warn('Firebase送信失敗:', e.message);
